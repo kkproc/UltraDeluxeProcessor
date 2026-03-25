@@ -33,7 +33,7 @@ def convert(sentences: list[SentenceGroup], metadata: dict) -> str:
             beat_words.append((w, start_beat, duration_beats))
 
         # Overlap resolution: backward pass
-        for i in range(len(beat_words) - 1):
+        for i in range(len(beat_words) - 2, -1, -1):
             w_cur, start_cur, dur_cur = beat_words[i]
             w_next, start_next, _ = beat_words[i + 1]
             if start_cur + dur_cur > start_next:
