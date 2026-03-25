@@ -1,0 +1,175 @@
+import asyncio
+import threading
+from pathlib import Path
+
+from backend.config import settings
+from backend.job_store import job_store
+from backend.models import ProcessRequest
+from backend.pipeline.audio_provider import acquire_audio
+from backend.pipeline.separator import separate
+from backend.pipeline.transcriber import transcribe
+from backend.pipeline.sentence_splitter import split
+from backend.pipeline.pitch_analyzer import analyze
+from backend.pipeline.pitch_quantizer import quantize
+from backend.pipeline.ultrastar_converter import convert
+
+_semaphore = threading.Semaphore(settings.MAX_CONCURRENT_JOBS)
+
+
+async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) -> None:
+    """
+    Run the full UltraStar processing pipeline for a job.
+
+    Stages and progress weights:
+      downloading  0→15%
+      separating   15→40%
+      transcribing 40→65%
+      analyzing    65→80%
+      converting   80→100%
+    """
+    loop = asyncio.get_event_loop()
+
+    # Acquire concurrency slot
+    await loop.run_in_executor(None, _semaphore.acquire)
+
+    try:
+        tmp_dir = Path(settings.TMP_DIR) / job_id
+
+        # --- Stage 1: Acquire audio ---
+        job_store.update_status(job_id, "running", "downloading", progress_pct=0)
+        try:
+            acquire_result = await loop.run_in_executor(
+                None,
+                lambda: acquire_audio(
+                    source_type=source_type,
+                    source_value=params.youtube_url if source_type == "youtube" else tmp_dir / "source_file",
+                    tmp_dir=tmp_dir,
+                )
+            )
+        except Exception as e:
+            job_store.set_failed(job_id, str(e), "downloading")
+            return
+
+        job_store.update_status(job_id, "running", "downloading", progress_pct=15)
+        title = params.title or acquire_result.title
+        artist = params.artist or acquire_result.artist
+
+        # --- Stage 2: Separate vocals ---
+        job_store.update_status(job_id, "running", "separating", progress_pct=15)
+        try:
+            vocals_path = await loop.run_in_executor(
+                None,
+                lambda: _separate_with_fallback(acquire_result.audio_path, tmp_dir)
+            )
+        except Exception as e:
+            job_store.set_failed(job_id, str(e), "separating")
+            return
+
+        job_store.update_status(job_id, "running", "separating", progress_pct=40)
+
+        # --- Stage 3: Transcribe ---
+        job_store.update_status(job_id, "running", "transcribing", progress_pct=40)
+        try:
+            word_timestamps = await loop.run_in_executor(
+                None,
+                lambda: transcribe(vocals_path, params.whisper_model)
+            )
+        except Exception as e:
+            job_store.set_failed(job_id, str(e), "transcribing")
+            return
+
+        job_store.update_status(job_id, "running", "transcribing", progress_pct=65)
+
+        # --- Stage 4: Sentence split + pitch analyze + quantize ---
+        job_store.update_status(job_id, "running", "analyzing", progress_pct=65)
+        try:
+            sentences = await loop.run_in_executor(
+                None,
+                lambda: split(word_timestamps)
+            )
+            sentences = await loop.run_in_executor(
+                None,
+                lambda: analyze(vocals_path, sentences)
+            )
+            sentences = await loop.run_in_executor(
+                None,
+                lambda: quantize(sentences)
+            )
+        except Exception as e:
+            job_store.set_failed(job_id, str(e), "analyzing")
+            return
+
+        job_store.update_status(job_id, "running", "analyzing", progress_pct=80)
+
+        # --- Stage 5: Convert to UltraStar format ---
+        job_store.update_status(job_id, "running", "converting", progress_pct=80)
+        try:
+            ultrastar_txt = await loop.run_in_executor(
+                None,
+                lambda: convert(sentences, {"title": title, "artist": artist})
+            )
+        except Exception as e:
+            job_store.set_failed(job_id, str(e), "converting")
+            return
+
+        # Write output file
+        safe_title = "".join(c for c in title if c.isalnum() or c in " _-").strip()
+        filename = f"{safe_title or 'output'}.txt"
+        result_path = tmp_dir / filename
+        result_path.write_text(ultrastar_txt, encoding="utf-8")
+
+        job_store.set_result(
+            job_id,
+            result_path,
+            metadata={"title": title, "artist": artist, "filename": filename},
+        )
+
+        # Schedule cleanup after TTL
+        loop.call_later(settings.CLEANUP_TTL_SECONDS, lambda: _cleanup(job_id, tmp_dir))
+
+    finally:
+        _semaphore.release()
+
+
+def _separate_with_fallback(audio_path: Path, tmp_dir: Path) -> Path:
+    """
+    Run Demucs separation, retrying on CUDA OOM with CPU fallback.
+    """
+    import torch
+
+    try:
+        return separate(audio_path, tmp_dir)
+    except torch.cuda.OutOfMemoryError:
+        # Retry with CPU
+        torch.cuda.empty_cache()
+        # Force CPU by temporarily patching the separator
+        # The separator reads torch.cuda.is_available() — we pass the flag via env
+        return _separate_cpu_forced(audio_path, tmp_dir)
+
+
+def _separate_cpu_forced(audio_path: Path, tmp_dir: Path) -> Path:
+    """Run Demucs on CPU explicitly."""
+    from demucs.separate import main as demucs_main
+    cmd = [
+        "--device", "cpu",
+        "--two-stems", "vocals",
+        "-n", settings.DEMUCS_MODEL,
+        "-o", str(tmp_dir),
+        str(audio_path),
+    ]
+    demucs_main(cmd)
+    stem_name = audio_path.stem
+    vocals_path = tmp_dir / settings.DEMUCS_MODEL / stem_name / "vocals.wav"
+    if not vocals_path.exists():
+        raise RuntimeError(f"Demucs CPU fallback did not produce expected output at {vocals_path}")
+    return vocals_path
+
+
+def _cleanup(job_id: str, tmp_dir: Path) -> None:
+    """Remove temporary files for a completed job."""
+    import shutil
+    try:
+        if tmp_dir.exists():
+            shutil.rmtree(tmp_dir)
+    except Exception:
+        pass  # Best-effort cleanup
