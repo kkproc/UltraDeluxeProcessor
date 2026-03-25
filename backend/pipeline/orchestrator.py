@@ -1,4 +1,6 @@
 import asyncio
+import re
+import shutil
 import threading
 from pathlib import Path
 
@@ -14,6 +16,11 @@ from backend.pipeline.pitch_quantizer import quantize
 from backend.pipeline.ultrastar_converter import convert
 
 _semaphore = threading.Semaphore(settings.MAX_CONCURRENT_JOBS)
+
+
+def _sanitize_name(s: str) -> str:
+    """Strip characters not safe for folder names, collapse spaces."""
+    return re.sub(r"[^\w\s\-]", "", s).strip()
 
 
 async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) -> None:
@@ -109,24 +116,56 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
         # --- Stage 5: Convert to UltraStar format ---
         job_store.update_status(job_id, "running", "converting", progress_pct=80)
         try:
+            # Build output folder: output/{Artist} - {Title}/
+            folder_name = f"{_sanitize_name(artist)} - {_sanitize_name(title)}" or "Unknown - Unknown"
+            output_folder = Path(settings.OUTPUT_DIR) / folder_name
+            output_folder.mkdir(parents=True, exist_ok=True)
+
+            # Assemble filenames (all share the folder_name prefix)
+            txt_name = f"{folder_name}.txt"
+            mp3_name = f"{folder_name}.mp3"
+            mp4_name = f"{folder_name}.mp4"
+            cover_name = f"{folder_name} [CO].jpg"
+
+            # Build metadata for converter (only include media files that exist)
+            converter_metadata = {
+                "title": title,
+                "artist": artist,
+                "mp3_filename": mp3_name,
+            }
+            if acquire_result.video_path is not None:
+                converter_metadata["video_filename"] = mp4_name
+            if acquire_result.cover_path is not None:
+                converter_metadata["cover_filename"] = cover_name
+
             ultrastar_txt = await loop.run_in_executor(
                 None,
-                lambda: convert(sentences, {"title": title, "artist": artist})
+                lambda: convert(sentences, converter_metadata)
             )
         except Exception as e:
             job_store.set_failed(job_id, str(e), "converting")
             return
 
-        # Write output file
-        safe_title = "".join(c for c in title if c.isalnum() or c in " _-").strip()
-        filename = f"{safe_title or 'output'}.txt"
-        result_path = tmp_dir / filename
+        # Write output files to the folder
+        result_path = output_folder / txt_name
         result_path.write_text(ultrastar_txt, encoding="utf-8")
+
+        if acquire_result.mp3_path is not None and acquire_result.mp3_path.exists():
+            shutil.copy2(acquire_result.mp3_path, output_folder / mp3_name)
+        if acquire_result.video_path is not None and acquire_result.video_path.exists():
+            shutil.copy2(acquire_result.video_path, output_folder / mp4_name)
+        if acquire_result.cover_path is not None and acquire_result.cover_path.exists():
+            shutil.copy2(acquire_result.cover_path, output_folder / cover_name)
 
         job_store.set_result(
             job_id,
             result_path,
-            metadata={"title": title, "artist": artist, "filename": filename},
+            metadata={
+                "title": title,
+                "artist": artist,
+                "filename": txt_name,
+                "output_folder": str(output_folder),
+            },
         )
 
         # Schedule cleanup after TTL
