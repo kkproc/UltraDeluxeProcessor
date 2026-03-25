@@ -1,17 +1,10 @@
-from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 from typing import Literal
 
 import yt_dlp
 
-
-@dataclass
-class AcquireResult:
-    audio_path: Path
-    title: str
-    artist: str
-    duration_seconds: float
+from backend.models import AcquireResult
 
 
 def acquire_audio(source_type: Literal["youtube", "upload"], source_value: str | Path, tmp_dir: Path) -> AcquireResult:

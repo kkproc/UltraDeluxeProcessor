@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
@@ -39,6 +40,19 @@ class SentenceGroup:
 
     words: list[PitchedWord]
     break_type: Literal["hard", "soft", "none"]  # what follows this sentence
+
+
+@dataclass
+class AcquireResult:
+    """Audio acquisition result with media paths."""
+
+    audio_path: Path        # WAV for pipeline processing
+    title: str
+    artist: str
+    duration_seconds: float
+    video_path: Path | None = None   # MP4 original video
+    mp3_path: Path | None = None     # MP3 for UltraStar playback
+    cover_path: Path | None = None   # thumbnail image
 
 
 # ============================================================================
