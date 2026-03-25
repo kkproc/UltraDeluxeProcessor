@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+yt-dlp
+demucs
+whisper-timestamped
+crepe
+librosa
+numpy
+pydantic-settings
+python-multipart
+ffmpeg-python
