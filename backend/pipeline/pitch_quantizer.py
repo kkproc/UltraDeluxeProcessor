@@ -28,7 +28,11 @@ def quantize(sentences: list[SentenceGroup]) -> list[SentenceGroup]:
 
         # Monotone check
         if max_m - min_m < 0.5:
-            norm = {i: 0.5 for i in range(len(sentence.words))}
+            norm = {
+                i: 0.5
+                for i, w in enumerate(sentence.words)
+                if w.pitch_hz is not None and w.pitch_hz > 0
+            }
         else:
             word_midi = {}
             for i, w in enumerate(sentence.words):

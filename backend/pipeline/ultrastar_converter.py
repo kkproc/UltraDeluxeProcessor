@@ -49,6 +49,8 @@ def convert(sentences: list[SentenceGroup], metadata: dict) -> str:
             last_w, last_start, last_dur = beat_words[-1]
             break_beat = last_start + last_dur + 1
             lines.append(f"- {break_beat}")
+        # Note: break_type="soft" intentionally produces no separator line per spec.
+        # Only hard breaks emit "- {beat}" markers in UltraStar format.
 
     lines.append("E")
     return "\n".join(lines)

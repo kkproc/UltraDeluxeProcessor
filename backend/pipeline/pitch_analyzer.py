@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import crepe
-import librosa
 import numpy as np
 import soundfile as sf
 
