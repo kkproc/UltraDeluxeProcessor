@@ -32,8 +32,11 @@ def _acquire_from_youtube(url: str, tmp_dir: Path) -> AcquireResult:
         "writethumbnail": True,
         "quiet": True,
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except Exception as e:
+        raise RuntimeError(f"yt-dlp failed to download {url!r}: {e}") from e
 
     if info is None:
         raise RuntimeError(f"yt_dlp returned no info for URL: {url}")
