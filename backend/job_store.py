@@ -1,9 +1,10 @@
 """Thread-safe job store for managing processing jobs."""
 
+import dataclasses
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -22,8 +23,8 @@ class JobRecord:
     result_metadata: dict = field(default_factory=dict)
     error: str | None = None
     failed_stage: str | None = None
-    created_at: datetime = field(default_factory=datetime.utcnow)
-    updated_at: datetime = field(default_factory=datetime.utcnow)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 class JobStore:
@@ -41,14 +42,15 @@ class JobStore:
                 job_id=job_id,
                 status="pending",
                 source_type=source_type,
-                params=params,
+                params=dict(params),
             )
         return job_id
 
     def get_job(self, job_id: str) -> JobRecord | None:
         """Retrieve a job by ID (thread-safe)."""
         with self._lock:
-            return self._jobs.get(job_id)
+            job = self._jobs.get(job_id)
+            return dataclasses.replace(job) if job is not None else None
 
     def update_status(
         self,
@@ -66,7 +68,7 @@ class JobStore:
                     job.stage_detail = detail
                 if progress_pct is not None:
                     job.progress_pct = progress_pct
-                job.updated_at = datetime.utcnow()
+                job.updated_at = datetime.now(UTC)
 
     def set_result(
         self, job_id: str, result_path: Path, metadata: dict
@@ -79,7 +81,7 @@ class JobStore:
                 job.result_metadata = metadata
                 job.status = "done"
                 job.progress_pct = 100
-                job.updated_at = datetime.utcnow()
+                job.updated_at = datetime.now(UTC)
 
     def set_failed(self, job_id: str, error: str, stage: str) -> None:
         """Mark job as failed with error message and stage."""
@@ -89,7 +91,7 @@ class JobStore:
                 job.status = "failed"
                 job.error = error
                 job.failed_stage = stage
-                job.updated_at = datetime.utcnow()
+                job.updated_at = datetime.now(UTC)
 
 
 # Module-level singleton instance
