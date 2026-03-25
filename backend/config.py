@@ -1,4 +1,6 @@
-from pydantic_settings import BaseSettings
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -10,16 +12,14 @@ class Settings(BaseSettings):
     CREPE_MODEL: str = "full"
     CREPE_STEP_SIZE: int = 10  # ms between CREPE frames
     DEMUCS_MODEL: str = "htdemucs"
-    TMP_DIR: str = "./tmp"
+    TMP_DIR: Path = Path("./tmp")
     PITCH_VARIANCE_THRESHOLD: float = 0.05
     SENTENCE_PAUSE_THRESHOLD: float = 0.4  # seconds
     MAX_SENTENCE_WORDS: int = 12
     MAX_CONCURRENT_JOBS: int = 2
     CLEANUP_TTL_SECONDS: int = 3600
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 
 
 settings = Settings()
