@@ -1,6 +1,7 @@
 import asyncio
 import re
 import shutil
+import sys
 import threading
 from pathlib import Path
 
@@ -128,14 +129,16 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
             txt_name = f"{folder_name}.txt"
             mp3_name = f"{folder_name}.mp3"
             mp4_name = f"{folder_name}.mp4"
-            cover_name = f"{folder_name} [CO].jpg"
+            cover_ext = acquire_result.cover_path.suffix if acquire_result.cover_path else ".jpg"
+            cover_name = f"{folder_name} [CO]{cover_ext}"
 
             # Build metadata for converter (only include media files that exist)
             converter_metadata = {
                 "title": title,
                 "artist": artist,
-                "mp3_filename": mp3_name,
             }
+            if acquire_result.mp3_path is not None:
+                converter_metadata["mp3_filename"] = mp3_name
             if acquire_result.video_path is not None:
                 converter_metadata["video_filename"] = mp4_name
             if acquire_result.cover_path is not None:
@@ -163,7 +166,6 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
                 try:
                     shutil.copy2(src, dst)
                 except Exception as copy_err:
-                    import sys
                     print(f"[orchestrator] warning: failed to copy {src} → {dst}: {copy_err}", file=sys.stderr)
 
         job_store.set_result(
