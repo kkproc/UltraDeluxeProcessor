@@ -20,7 +20,14 @@ def convert(sentences: list[SentenceGroup], metadata: dict) -> str:
     artist = metadata.get("artist", "Unknown")
     lines.append(f"#TITLE:{title}")
     lines.append(f"#ARTIST:{artist}")
-    lines.append(f"#MP3:vocals.wav")
+    mp3_filename = metadata.get("mp3_filename", "audio.mp3")
+    lines.append(f"#MP3:{mp3_filename}")
+    video_filename = metadata.get("video_filename")
+    if video_filename:
+        lines.append(f"#VIDEO:{video_filename}")
+    cover_filename = metadata.get("cover_filename")
+    if cover_filename:
+        lines.append(f"#COVER:{cover_filename}")
     lines.append(f"#BPM:{settings.BPM}")
     lines.append(f"#GAP:{gap_ms:.0f}")
 
