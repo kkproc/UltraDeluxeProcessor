@@ -25,18 +25,11 @@ def acquire_audio(source_type: Literal["youtube", "upload"], source_value: str |
 
 
 def _acquire_from_youtube(url: str, tmp_dir: Path) -> AcquireResult:
+    # Download MP4 video + thumbnail
     ydl_opts = {
-        "format": "bestaudio/best",
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "wav",
-            }
-        ],
-        "postprocessor_args": {
-            "FFmpegExtractAudio": ["-ar", "44100", "-ac", "1"],
-        },
-        "outtmpl": str(tmp_dir / "audio.%(ext)s"),
+        "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        "outtmpl": str(tmp_dir / "video.%(ext)s"),
+        "writethumbnail": True,
         "quiet": True,
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -49,21 +42,65 @@ def _acquire_from_youtube(url: str, tmp_dir: Path) -> AcquireResult:
     artist = info.get("uploader", "Unknown Artist")
     duration = float(info.get("duration", 0.0))
 
-    # Try to get the actual output path from yt_dlp's result
-    requested = info.get("requested_downloads")
-    if requested and len(requested) > 0:
-        audio_path = Path(requested[0]["filepath"])
-    else:
-        audio_path = tmp_dir / "audio.wav"
+    # Find the downloaded video file
+    mp4_path = tmp_dir / "video.mp4"
+    if not mp4_path.exists():
+        # Try other extensions yt-dlp may have used
+        for f in tmp_dir.iterdir():
+            if f.stem == "video" and f.suffix in (".mp4", ".mkv", ".webm"):
+                mp4_path = f
+                break
+    if not mp4_path.exists():
+        raise RuntimeError(f"Expected video file not found in {tmp_dir}")
 
-    if not audio_path.exists():
-        raise RuntimeError(f"Expected audio file not found: {audio_path}")
+    # Find thumbnail (yt-dlp writes video.jpg, video.webp, etc.)
+    cover_path: Path | None = None
+    thumb_jpg = tmp_dir / "video.jpg"
+    thumb_webp = tmp_dir / "video.webp"
+    if thumb_webp.exists():
+        # Convert webp to jpeg
+        cover_path = tmp_dir / "video_cover.jpg"
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(thumb_webp), str(cover_path)],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            cover_path = None  # thumbnail conversion failed, continue without it
+    elif thumb_jpg.exists():
+        cover_path = thumb_jpg
+    else:
+        # Look for any thumbnail file
+        for f in tmp_dir.iterdir():
+            if f.stem == "video" and f.suffix in (".jpg", ".jpeg", ".png"):
+                cover_path = f
+                break
+
+    # Extract mono WAV from MP4 for pipeline processing
+    wav_path = tmp_dir / "audio.wav"
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(mp4_path), "-ar", "44100", "-ac", "1", str(wav_path)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg WAV extraction failed: {result.stderr}")
+
+    # Extract MP3 from MP4 for UltraStar playback
+    mp3_path = tmp_dir / "audio.mp3"
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(mp4_path), "-b:a", "192k", str(mp3_path)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg MP3 extraction failed: {result.stderr}")
 
     return AcquireResult(
-        audio_path=audio_path,
+        audio_path=wav_path,
         title=title,
         artist=artist,
         duration_seconds=duration,
+        video_path=mp4_path,
+        mp3_path=mp3_path,
+        cover_path=cover_path,
     )
 
 
