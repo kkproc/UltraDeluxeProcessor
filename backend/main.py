@@ -31,3 +31,8 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+
+from fastapi.staticfiles import StaticFiles
+dist_path = Path(__file__).parent.parent / "frontend" / "dist"
+if dist_path.exists():
+    app.mount("/", StaticFiles(directory=str(dist_path), html=True), name="frontend")
