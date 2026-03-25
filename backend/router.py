@@ -85,6 +85,18 @@ async def download_job(job_id: str) -> FileResponse:
     )
 
 
+@router.get("/jobs/{job_id}/output-folder")
+async def get_output_folder(job_id: str) -> dict:
+    """Return the output folder path for a completed job."""
+    job = job_store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != "done":
+        raise HTTPException(status_code=404, detail="Job not complete")
+    folder = job.result_metadata.get("output_folder")
+    return {"output_folder": str(folder) if folder else None}
+
+
 @router.delete("/jobs/{job_id}", status_code=204)
 async def delete_job(job_id: str, background_tasks: BackgroundTasks) -> None:
     """Cancel a job and schedule cleanup.
