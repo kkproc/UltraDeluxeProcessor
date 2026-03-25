@@ -9,3 +9,5 @@ numpy
 pydantic-settings
 python-multipart
 ffmpeg-python
+tensorflow
+torchcodec
