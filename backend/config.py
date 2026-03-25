@@ -6,13 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Application configuration sourced from environment variables."""
 
-    WHISPER_DEFAULT_MODEL: str = "medium"
+    WHISPER_DEFAULT_MODEL: str = "tiny"
     BPM: int = 480
     BEAT_MS: float = 125.0  # 60000 / BPM
-    CREPE_MODEL: str = "full"
+    CREPE_MODEL: str = "tiny"
     CREPE_STEP_SIZE: int = 10  # ms between CREPE frames
     DEMUCS_MODEL: str = "htdemucs"
     TMP_DIR: Path = Path("./tmp")
+    OUTPUT_DIR: Path = Path("./output")
     PITCH_VARIANCE_THRESHOLD: float = 0.05
     SENTENCE_PAUSE_THRESHOLD: float = 0.4  # seconds
     MAX_SENTENCE_WORDS: int = 12
