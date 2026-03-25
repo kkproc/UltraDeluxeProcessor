@@ -21,7 +21,9 @@ export function JobCard({ job, onCancelled }: Props) {
     try {
       await deleteJob(job.job_id);
       onCancelled(job.job_id);
-    } catch {}
+    } catch {
+      // Cancel request failed silently — UI will show stale status until next poll
+    }
   };
 
   return (

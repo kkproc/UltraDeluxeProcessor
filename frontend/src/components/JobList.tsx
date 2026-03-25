@@ -9,29 +9,34 @@ interface Props {
 
 export function JobList({ jobIds }: Props) {
   const [jobs, setJobs] = useState<Record<string, Job>>({});
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const jobsRef = useRef(jobs);
+
+  // Keep ref in sync with state
+  useEffect(() => {
+    jobsRef.current = jobs;
+  }, [jobs]);
 
   useEffect(() => {
     if (jobIds.length === 0) return;
 
     const poll = async () => {
       for (const id of jobIds) {
-        const current = jobs[id];
+        const current = jobsRef.current[id];
         if (current && (current.status === 'done' || current.status === 'failed' || current.status === 'cancelled')) {
-          continue; // no need to poll terminal states
+          continue;
         }
         try {
           const job = await getJob(id);
           setJobs(prev => ({ ...prev, [id]: job }));
-        } catch {}
+        } catch {
+          // Poll failures are transient, continue silently
+        }
       }
     };
 
     poll();
-    intervalRef.current = setInterval(poll, 3000);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
+    const timer = setInterval(poll, 3000);
+    return () => clearInterval(timer);
   }, [jobIds]);
 
   const handleCancelled = (jobId: string) => {
