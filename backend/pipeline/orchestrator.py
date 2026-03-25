@@ -19,8 +19,9 @@ _semaphore = threading.Semaphore(settings.MAX_CONCURRENT_JOBS)
 
 
 def _sanitize_name(s: str) -> str:
-    """Strip characters not safe for folder names, collapse spaces."""
-    return re.sub(r"[^\w\s\-]", "", s).strip()
+    """Strip filesystem-unsafe characters, preserve Unicode letters/digits."""
+    # Remove chars that are problematic on most filesystems
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", s).strip()
 
 
 async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) -> None:
@@ -117,7 +118,9 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
         job_store.update_status(job_id, "running", "converting", progress_pct=80)
         try:
             # Build output folder: output/{Artist} - {Title}/
-            folder_name = f"{_sanitize_name(artist)} - {_sanitize_name(title)}" or "Unknown - Unknown"
+            sanitized_artist = _sanitize_name(artist) or "Unknown"
+            sanitized_title = _sanitize_name(title) or "Unknown"
+            folder_name = f"{sanitized_artist} - {sanitized_title}"
             output_folder = Path(settings.OUTPUT_DIR) / folder_name
             output_folder.mkdir(parents=True, exist_ok=True)
 
@@ -146,16 +149,22 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
             job_store.set_failed(job_id, str(e), "converting")
             return
 
-        # Write output files to the folder
+        # Write txt (outside the conversion try block)
         result_path = output_folder / txt_name
         result_path.write_text(ultrastar_txt, encoding="utf-8")
 
-        if acquire_result.mp3_path is not None and acquire_result.mp3_path.exists():
-            shutil.copy2(acquire_result.mp3_path, output_folder / mp3_name)
-        if acquire_result.video_path is not None and acquire_result.video_path.exists():
-            shutil.copy2(acquire_result.video_path, output_folder / mp4_name)
-        if acquire_result.cover_path is not None and acquire_result.cover_path.exists():
-            shutil.copy2(acquire_result.cover_path, output_folder / cover_name)
+        # Copy media files — failures are non-fatal (job still succeeds without them)
+        for src, dst in [
+            (acquire_result.mp3_path, output_folder / mp3_name),
+            (acquire_result.video_path, output_folder / mp4_name),
+            (acquire_result.cover_path, output_folder / cover_name),
+        ]:
+            if src is not None and src.exists():
+                try:
+                    shutil.copy2(src, dst)
+                except Exception as copy_err:
+                    import sys
+                    print(f"[orchestrator] warning: failed to copy {src} → {dst}: {copy_err}", file=sys.stderr)
 
         job_store.set_result(
             job_id,
