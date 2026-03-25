@@ -1,3 +1,5 @@
+import asyncio
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -21,6 +23,9 @@ async def process(
         params=request.model_dump(),
         source_type="youtube",
     )
+    # Create tmp_dir here so the orchestrator can write into it immediately.
+    # Convention: upload endpoint would also save the source file here before
+    # calling run_pipeline.
     tmp_dir = Path(settings.TMP_DIR) / job_id
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
@@ -81,20 +86,22 @@ async def download_job(job_id: str) -> FileResponse:
 
 
 @router.delete("/jobs/{job_id}", status_code=204)
-async def delete_job(job_id: str) -> None:
-    """Cancel a pending job and schedule cleanup."""
+async def delete_job(job_id: str, background_tasks: BackgroundTasks) -> None:
+    """Cancel a job and schedule cleanup.
+
+    Note: if the pipeline is already running, it will complete before the
+    job_store status is overwritten — cooperative cancellation is not yet
+    implemented for in-flight jobs.
+    """
     job = job_store.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    import asyncio
-    import shutil
-
     job_store.update_status(job_id, "cancelled", "cancelled by client")
     tmp_dir = Path(settings.TMP_DIR) / job_id
 
-    loop = asyncio.get_event_loop()
-    loop.call_soon(lambda: shutil.rmtree(str(tmp_dir), ignore_errors=True))
+    # Use BackgroundTasks so the blocking rmtree runs off the event loop thread.
+    background_tasks.add_task(shutil.rmtree, str(tmp_dir), True)
 
 
 @router.get("/health")
