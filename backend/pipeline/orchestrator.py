@@ -27,7 +27,7 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
       analyzing    65→80%
       converting   80→100%
     """
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
 
     # Acquire concurrency slot
     await loop.run_in_executor(None, _semaphore.acquire)
@@ -38,11 +38,16 @@ async def run_pipeline(job_id: str, params: ProcessRequest, source_type: str) ->
         # --- Stage 1: Acquire audio ---
         job_store.update_status(job_id, "running", "downloading", progress_pct=0)
         try:
+            # For uploads, the router saves the file to tmp_dir/"source_file" before
+            # calling run_pipeline — this is the agreed convention between router and orchestrator.
+            source_value = (
+                params.youtube_url if source_type == "youtube" else tmp_dir / "source_file"
+            )
             acquire_result = await loop.run_in_executor(
                 None,
                 lambda: acquire_audio(
                     source_type=source_type,
-                    source_value=params.youtube_url if source_type == "youtube" else tmp_dir / "source_file",
+                    source_value=source_value,
                     tmp_dir=tmp_dir,
                 )
             )
@@ -139,11 +144,11 @@ def _separate_with_fallback(audio_path: Path, tmp_dir: Path) -> Path:
 
     try:
         return separate(audio_path, tmp_dir)
-    except torch.cuda.OutOfMemoryError:
-        # Retry with CPU
+    except torch.cuda.OutOfMemoryError as oom:
+        # GPU OOM — log it and retry on CPU
+        import sys
+        print(f"[orchestrator] CUDA OOM during separation ({oom}), retrying on CPU", file=sys.stderr)
         torch.cuda.empty_cache()
-        # Force CPU by temporarily patching the separator
-        # The separator reads torch.cuda.is_available() — we pass the flag via env
         return _separate_cpu_forced(audio_path, tmp_dir)
 
 
@@ -171,5 +176,6 @@ def _cleanup(job_id: str, tmp_dir: Path) -> None:
     try:
         if tmp_dir.exists():
             shutil.rmtree(tmp_dir)
-    except Exception:
-        pass  # Best-effort cleanup
+    except Exception as e:
+        import sys
+        print(f"[orchestrator] cleanup failed for job {job_id}: {e}", file=sys.stderr)
