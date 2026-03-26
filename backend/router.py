@@ -1,5 +1,7 @@
 import asyncio
 import shutil
+import tempfile
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -82,6 +84,36 @@ async def download_job(job_id: str) -> FileResponse:
         path=str(job.result_path),
         media_type="text/plain",
         filename=filename,
+    )
+
+
+@router.get("/jobs/{job_id}/download-zip")
+async def download_zip(job_id: str) -> FileResponse:
+    """Download all UltraStar output files as a ZIP archive."""
+    job = job_store.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != "done":
+        raise HTTPException(status_code=404, detail="Job not complete")
+    folder_str = job.result_metadata.get("output_folder")
+    if not folder_str:
+        raise HTTPException(status_code=404, detail="Output folder not available")
+    output_folder = Path(folder_str)
+    if not output_folder.exists():
+        raise HTTPException(status_code=404, detail="Output folder not found on disk")
+
+    folder_name = output_folder.name
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp.close()
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(output_folder.iterdir()):
+            zf.write(f, arcname=f"{folder_name}/{f.name}")
+
+    return FileResponse(
+        path=tmp.name,
+        media_type="application/zip",
+        filename=f"{folder_name}.zip",
+        background=BackgroundTasks(),
     )
 
 

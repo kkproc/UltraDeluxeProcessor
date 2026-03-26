@@ -26,11 +26,15 @@ def acquire_audio(source_type: Literal["youtube", "upload"], source_value: str |
 
 def _acquire_from_youtube(url: str, tmp_dir: Path) -> AcquireResult:
     # Download MP4 video + thumbnail
+    # android_vr client: no JS runtime required, no PO token required
+    # noplaylist: ignore playlist/radio params in URL, download the single video only
     ydl_opts = {
         "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
         "outtmpl": str(tmp_dir / "video.%(ext)s"),
         "writethumbnail": True,
         "quiet": True,
+        "noplaylist": True,
+        "extractor_args": {"youtube": {"player_client": ["android_vr"]}},
     }
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

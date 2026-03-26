@@ -49,18 +49,19 @@ export function JobCard({ job, onCancelled }: Props) {
       )}
 
       {job.status === 'done' && job.result && (
-        <div className="flex gap-2 mt-2">
+        <div className="mt-3 space-y-2">
           <a
-            href={`${BASE_URL}/jobs/${job.job_id}/download`}
-            download={job.result.filename}
-            className="text-sm text-blue-600 hover:underline"
+            href={`${BASE_URL}/jobs/${job.job_id}/download-zip`}
+            download
+            className="inline-block bg-green-600 text-white text-sm font-medium px-4 py-2 rounded hover:bg-green-700"
           >
-            Download .txt
+            Download ZIP
           </a>
-          {job.result.metadata?.output_folder && (
-            <span className="text-sm text-gray-500 truncate">
-              → {job.result.metadata.output_folder}
-            </span>
+          {job.result.metadata?.title && (
+            <p className="text-sm text-gray-700 font-medium">{job.result.metadata.title}</p>
+          )}
+          {job.result.metadata?.artist && (
+            <p className="text-xs text-gray-500">{job.result.metadata.artist}</p>
           )}
         </div>
       )}
