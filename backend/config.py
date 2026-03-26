@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Application configuration sourced from environment variables."""
 
-    WHISPER_DEFAULT_MODEL: str = "medium"
+    WHISPER_DEFAULT_MODEL: str = "openai/whisper-large-v3-turbo"
     BPM: int = 480
     BEAT_MS: float = 125.0  # 60000 / BPM
     CREPE_MODEL: str = "full"

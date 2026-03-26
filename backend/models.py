@@ -66,7 +66,7 @@ class ProcessRequest(BaseModel):
     youtube_url: str
     title: str | None = None
     artist: str | None = None
-    whisper_model: str = "medium"
+    whisper_model: str = "openai/whisper-large-v3-turbo"
 
 
 class JobResult(BaseModel):

@@ -8,7 +8,10 @@ from backend.models import WordTimestamp
 
 @lru_cache(maxsize=4)
 def _load_model(model_name: str):
-    return whisper.load_model(model_name)
+    # HuggingFace model IDs contain a slash (e.g. "openai/whisper-large-v3-turbo")
+    # and require the transformers backend
+    backend = "transformers" if "/" in model_name else "openai-whisper"
+    return whisper.load_model(model_name, backend=backend)
 
 
 def transcribe(vocals_path: Path, model_name: str) -> list[WordTimestamp]:
