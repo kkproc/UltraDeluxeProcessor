@@ -66,7 +66,7 @@ class ProcessRequest(BaseModel):
     youtube_url: str
     title: str | None = None
     artist: str | None = None
-    whisper_model: str = "tiny"
+    whisper_model: str = "medium"
 
 
 class JobResult(BaseModel):
